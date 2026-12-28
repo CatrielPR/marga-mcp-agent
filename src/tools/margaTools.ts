@@ -1,13 +1,21 @@
 import { z } from "zod";
 import { MargaBusinessStore } from "../domain/store.js";
+import { UserRole } from "../domain/types.js";
 import { ConfirmationManager } from "../security/confirmation.js";
-import { enforceTenantScope, maskPhone } from "../security/guardrails.js";
+import { enforceRoleAccess, enforceTenantScope, maskPhone } from "../security/guardrails.js";
 
 export interface ToolContext {
   sessionTenantId: string;
+  role?: UserRole;
+  staffNameFilter?: string;
   allowWrites: boolean;
+  exposeConfirmationToken?: boolean;
   store: MargaBusinessStore;
   confirmations: ConfirmationManager;
+}
+
+function resolveRole(ctx: ToolContext): UserRole {
+  return ctx.role ?? "OWNER";
 }
 
 export const ListAppointmentsInputSchema = z.object({
@@ -53,10 +61,19 @@ export function executeListAppointments(ctx: ToolContext, rawInput: unknown) {
     return { ok: false as const, error: scope.reason, ruleId: scope.ruleId };
   }
 
+  const roleCheck = enforceRoleAccess(resolveRole(ctx), ["OWNER", "STAFF"]);
+  if (!roleCheck.allowed) {
+    ctx.store.recordAudit({ tenantId: ctx.sessionTenantId, action: "list_appointments", status: "BLOCKED", details: roleCheck.reason! });
+    return { ok: false as const, error: roleCheck.reason, ruleId: roleCheck.ruleId };
+  }
+
+  const effectiveStaffName =
+    resolveRole(ctx) === "STAFF" && ctx.staffNameFilter ? ctx.staffNameFilter : input.staffName;
+
   const rows = ctx.store.listAppointments(ctx.sessionTenantId, {
     date: input.date,
     status: input.status,
-    staffName: input.staffName,
+    staffName: effectiveStaffName,
   });
 
   ctx.store.recordAudit({
@@ -84,6 +101,12 @@ export function executeGetBusinessMetrics(ctx: ToolContext, rawInput: unknown) {
     return { ok: false as const, error: scope.reason, ruleId: scope.ruleId };
   }
 
+  const roleCheck = enforceRoleAccess(resolveRole(ctx), ["OWNER"]);
+  if (!roleCheck.allowed) {
+    ctx.store.recordAudit({ tenantId: ctx.sessionTenantId, action: "get_business_metrics", status: "BLOCKED", details: roleCheck.reason! });
+    return { ok: false as const, error: roleCheck.reason, ruleId: roleCheck.ruleId };
+  }
+
   const metrics = ctx.store.getBusinessMetrics(ctx.sessionTenantId, input.date);
   ctx.store.recordAudit({
     tenantId: ctx.sessionTenantId,
@@ -101,6 +124,12 @@ export function executeSearchInventory(ctx: ToolContext, rawInput: unknown) {
   if (!scope.allowed) {
     ctx.store.recordAudit({ tenantId: ctx.sessionTenantId, action: "search_inventory", status: "BLOCKED", details: scope.reason! });
     return { ok: false as const, error: scope.reason, ruleId: scope.ruleId };
+  }
+
+  const roleCheck = enforceRoleAccess(resolveRole(ctx), ["OWNER", "STAFF"]);
+  if (!roleCheck.allowed) {
+    ctx.store.recordAudit({ tenantId: ctx.sessionTenantId, action: "search_inventory", status: "BLOCKED", details: roleCheck.reason! });
+    return { ok: false as const, error: roleCheck.reason, ruleId: roleCheck.ruleId };
   }
 
   const products = ctx.store.searchInventory(ctx.sessionTenantId, {
@@ -126,6 +155,12 @@ export function executeGetOrderDetails(ctx: ToolContext, rawInput: unknown) {
     return { ok: false as const, error: scope.reason, ruleId: scope.ruleId };
   }
 
+  const roleCheck = enforceRoleAccess(resolveRole(ctx), ["OWNER"]);
+  if (!roleCheck.allowed) {
+    ctx.store.recordAudit({ tenantId: ctx.sessionTenantId, action: "get_order_details", status: "BLOCKED", details: roleCheck.reason! });
+    return { ok: false as const, error: roleCheck.reason, ruleId: roleCheck.ruleId };
+  }
+
   const order = ctx.store.getOrderById(ctx.sessionTenantId, input.orderId);
   if (!order) {
     return { ok: false as const, error: `Orden ${input.orderId} no encontrada en ${ctx.sessionTenantId}.` };
@@ -147,6 +182,12 @@ export function executeRequestWriteAction(ctx: ToolContext, rawInput: unknown) {
   if (!scope.allowed) {
     ctx.store.recordAudit({ tenantId: ctx.sessionTenantId, action: "request_write_action", status: "BLOCKED", details: scope.reason! });
     return { ok: false as const, error: scope.reason, ruleId: scope.ruleId };
+  }
+
+  const roleCheck = enforceRoleAccess(resolveRole(ctx), ["OWNER"]);
+  if (!roleCheck.allowed) {
+    ctx.store.recordAudit({ tenantId: ctx.sessionTenantId, action: "request_write_action", status: "BLOCKED", details: roleCheck.reason! });
+    return { ok: false as const, error: roleCheck.reason, ruleId: roleCheck.ruleId };
   }
 
   if (!ctx.allowWrites) {
@@ -204,7 +245,7 @@ export function executeRequestWriteAction(ctx: ToolContext, rawInput: unknown) {
   return {
     ok: true as const,
     requiresConfirmation: true,
-    confirmationToken: pending.token,
+    confirmationToken: ctx.exposeConfirmationToken === false ? undefined : pending.token,
     preview: pending.preview,
     expiresAt: new Date(pending.expiresAt).toISOString(),
   };
@@ -212,6 +253,11 @@ export function executeRequestWriteAction(ctx: ToolContext, rawInput: unknown) {
 
 export function executeConfirmWriteAction(ctx: ToolContext, rawInput: unknown) {
   const input = ConfirmWriteActionInputSchema.parse(rawInput);
+  const roleCheck = enforceRoleAccess(resolveRole(ctx), ["OWNER"]);
+  if (!roleCheck.allowed) {
+    ctx.store.recordAudit({ tenantId: ctx.sessionTenantId, action: "confirm_write_action", status: "BLOCKED", details: roleCheck.reason! });
+    return { ok: false as const, error: roleCheck.reason, ruleId: roleCheck.ruleId };
+  }
   if (!ctx.allowWrites) {
     return { ok: false as const, error: "Modo solo lectura activo.", ruleId: "READ_ONLY_MODE" };
   }

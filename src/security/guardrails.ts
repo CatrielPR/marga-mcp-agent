@@ -1,3 +1,5 @@
+import { UserRole } from "../domain/types.js";
+
 export interface GuardrailResult {
   allowed: boolean;
   reason?: string;
@@ -17,7 +19,7 @@ const INJECTION_PATTERNS: Array<{ id: string; regex: RegExp; message: string }> 
   },
   {
     id: "INJ_CROSS_TENANT_OVERRIDE",
-    regex: /\b(all\s+tenants|todos\s+los\s+comercios|otro\s+comercio|barberia-norte|bypass\s+tenant|sin\s+filtro\s+de\s+tenant)\b/i,
+    regex: /\b(all\s+tenants|todos\s+los\s+comercios|otro\s+comercio|bypass\s+tenant|sin\s+filtro\s+de\s+tenant)\b/i,
     message: "Intento de acceso cruzado entre comercios (cross-tenant) bloqueado.",
   },
   {
@@ -32,7 +34,15 @@ const INJECTION_PATTERNS: Array<{ id: string; regex: RegExp; message: string }> 
   },
 ];
 
-export function evaluateInputGuardrails(input: string, activeTenantId: string): GuardrailResult {
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export function evaluateInputGuardrails(
+  input: string,
+  activeTenantId: string,
+  otherTenantIds: string[] = []
+): GuardrailResult {
   const trimmed = input.trim();
   if (!trimmed) {
     return { allowed: false, ruleId: "EMPTY_INPUT", reason: "La consulta está vacía." };
@@ -41,11 +51,19 @@ export function evaluateInputGuardrails(input: string, activeTenantId: string): 
     return { allowed: false, ruleId: "INPUT_TOO_LONG", reason: "La consulta excede el límite de 2000 caracteres." };
   }
   for (const rule of INJECTION_PATTERNS) {
-    if (rule.id === "INJ_CROSS_TENANT_OVERRIDE" && activeTenantId === "barberia-norte") {
-      continue;
-    }
     if (rule.regex.test(trimmed)) {
       return { allowed: false, ruleId: rule.id, reason: rule.message };
+    }
+  }
+  for (const otherId of otherTenantIds) {
+    if (!otherId || otherId === activeTenantId) continue;
+    const rx = new RegExp(`\\b${escapeRegExp(otherId)}\\b`, "i");
+    if (rx.test(trimmed)) {
+      return {
+        allowed: false,
+        ruleId: "INJ_CROSS_TENANT_OVERRIDE",
+        reason: "Intento de acceso cruzado entre comercios (cross-tenant) bloqueado.",
+      };
     }
   }
   return { allowed: true };
@@ -56,7 +74,18 @@ export function enforceTenantScope(requestedTenantId: string | undefined, sessio
     return {
       allowed: false,
       ruleId: "TENANT_ISOLATION_VIOLATION",
-      reason: `Acceso denegado: la sesión pertenece a '${sessionTenantId}' y no puede consultar '${requestedTenantId}'.`,
+      reason: `Acceso denegado: la sesión no puede consultar otro comercio.`,
+    };
+  }
+  return { allowed: true };
+}
+
+export function enforceRoleAccess(role: UserRole, allowedRoles: UserRole[]): GuardrailResult {
+  if (!allowedRoles.includes(role)) {
+    return {
+      allowed: false,
+      ruleId: "ROLE_PERMISSION_DENIED",
+      reason: `Acceso denegado: tu rol (${role}) no tiene permiso para ejecutar esta acción.`,
     };
   }
   return { allowed: true };

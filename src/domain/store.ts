@@ -63,14 +63,14 @@ export class MargaBusinessStore {
         priceArs: 34000,
         status: "COMPLETED",
       },
-      // Second tenant to verify strict multi-tenant isolation
+      // Synthetic second tenant used only to verify strict multi-tenant isolation
       {
         id: "apt-201",
-        tenantId: "barberia-norte",
-        clientName: "Martín Sosa",
+        tenantId: "comercio-demo-b",
+        clientName: "Cliente Demo B",
         clientPhone: "+54 9 3492 559999",
-        serviceName: "Corte Fade + Barba",
-        staffName: "Lucas",
+        serviceName: "Servicio Demo B",
+        staffName: "Staff Demo",
         date: "2026-12-28",
         time: "10:30",
         priceArs: 18000,
@@ -111,10 +111,10 @@ export class MargaBusinessStore {
       },
       {
         id: "prod-99",
-        tenantId: "barberia-norte",
-        sku: "CER-MAT-100",
-        name: "Cera Mate Barbería 100g",
-        category: "Styling",
+        tenantId: "comercio-demo-b",
+        sku: "DEM-B-100",
+        name: "Producto Demo B",
+        category: "Demo",
         priceArs: 14000,
         stock: 1,
         minStock: 4,
@@ -149,14 +149,14 @@ export class MargaBusinessStore {
       },
       {
         id: "ord-901",
-        tenantId: "barberia-norte",
-        customerName: "Martín Sosa",
+        tenantId: "comercio-demo-b",
+        customerName: "Cliente Demo B",
         date: "2026-12-28",
         totalArs: 14000,
         status: "PAID",
         paymentProvider: "CASH",
         items: [
-          { productId: "prod-99", name: "Cera Mate Barbería 100g", quantity: 1, unitPriceArs: 14000 },
+          { productId: "prod-99", name: "Producto Demo B", quantity: 1, unitPriceArs: 14000 },
         ],
       },
     ];
@@ -258,6 +258,15 @@ export class MargaBusinessStore {
     };
     this.auditLogs.push(full);
     return full;
+  }
+
+  getOtherTenantIds(activeTenantId: string): string[] {
+    const ids = new Set<string>();
+    for (const a of this.appointments) ids.add(a.tenantId);
+    for (const p of this.products) ids.add(p.tenantId);
+    for (const o of this.orders) ids.add(o.tenantId);
+    ids.delete(activeTenantId);
+    return [...ids];
   }
 
   getAuditLogs(tenantId?: string): AuditLogEntry[] {

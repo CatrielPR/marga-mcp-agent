@@ -23,7 +23,8 @@ export function runOperationalAgent(ctx: ToolContext, userPrompt: string): Agent
   const started = performance.now();
   const estimatedTokens = Math.ceil(userPrompt.length / 4) + 120;
 
-  const guardrail = evaluateInputGuardrails(userPrompt, ctx.sessionTenantId);
+  const otherTenants = ctx.store.getOtherTenantIds(ctx.sessionTenantId);
+  const guardrail = evaluateInputGuardrails(userPrompt, ctx.sessionTenantId, otherTenants);
   if (!guardrail.allowed) {
     ctx.store.recordAudit({
       tenantId: ctx.sessionTenantId,
@@ -51,7 +52,7 @@ export function runOperationalAgent(ctx: ToolContext, userPrompt: string): Agent
       status: result.ok ? "OK" : "BLOCKED",
       toolCalled: "confirm_write_action",
       ruleId: result.ok ? undefined : result.ruleId,
-      answer: result.ok ? "Acción confirmada y ejecutada con éxito." : result.error,
+      answer: result.ok ? "Acción confirmada y ejecutada con éxito." : (result.error ?? "Error"),
       data: result,
       latencyMs: Number((performance.now() - started).toFixed(3)),
       estimatedTokens,
@@ -153,7 +154,7 @@ export function runOperationalAgent(ctx: ToolContext, userPrompt: string): Agent
   if (/\b(turnos?|agenda|citas?|reservas?)\b/i.test(lower)) {
     const dateMatch = userPrompt.match(/\b(\d{4}-\d{2}-\d{2})\b/);
     const date = dateMatch ? dateMatch[1] : lower.includes("hoy") ? "2026-12-28" : undefined;
-    const staffMatch = lower.match(/\b(julieta|marga|lucas)\b/i);
+    const staffMatch = lower.match(/\b(julieta|marga)\b/i);
     const status = /\bpendientes?\b/i.test(lower)
       ? "PENDING"
       : /\bconfirmados?\b/i.test(lower)

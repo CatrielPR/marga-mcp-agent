@@ -1,5 +1,6 @@
 export type AppointmentStatus = "PENDING" | "CONFIRMED" | "COMPLETED" | "CANCELLED";
 export type OrderStatus = "PENDING" | "PAID" | "DELIVERED" | "CANCELLED";
+export type UserRole = "OWNER" | "STAFF" | "CLIENT";
 
 export interface Appointment {
   id: string;
