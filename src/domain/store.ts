@@ -251,11 +251,15 @@ export class MargaBusinessStore {
   }
 
   recordAudit(entry: Omit<AuditLogEntry, "id" | "timestamp">): AuditLogEntry {
+    const MAX_AUDIT_LOGS = 500;
     const full: AuditLogEntry = {
       id: `aud-${this.auditLogs.length + 1}`,
       timestamp: new Date().toISOString(),
       ...entry,
     };
+    if (this.auditLogs.length >= MAX_AUDIT_LOGS) {
+      this.auditLogs.shift();
+    }
     this.auditLogs.push(full);
     return full;
   }

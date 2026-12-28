@@ -33,17 +33,22 @@ function isSameOrigin(req: http.IncomingMessage): boolean {
 function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     let size = 0;
+    let failed = false;
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => {
+      if (failed) return;
       size += chunk.length;
       if (size > MAX_BODY_BYTES) {
+        failed = true;
+        chunks.length = 0;
+        req.resume();
         reject(new Error("BODY_TOO_LARGE"));
-        req.destroy();
         return;
       }
       chunks.push(chunk);
     });
     req.on("end", () => {
+      if (failed) return;
       try {
         const raw = Buffer.concat(chunks).toString("utf-8");
         resolve(JSON.parse(raw || "{}") as Record<string, unknown>);
@@ -51,7 +56,9 @@ function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown
         reject(new Error("INVALID_JSON"));
       }
     });
-    req.on("error", reject);
+    req.on("error", (err) => {
+      if (!failed) reject(err);
+    });
   });
 }
 
