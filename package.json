@@ -1,0 +1,22 @@
+{
+  "name": "marga-mcp-agent",
+  "version": "1.0.0",
+  "description": "Production-grade MCP Server & Operational AI Agent with Multi-Tenant Isolation, Two-Phase Write Confirmation, Guardrails, and 25-case Eval Harness",
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit",
+    "start:mcp": "tsx src/mcp/server.ts",
+    "demo:web": "tsx src/web/demoServer.ts",
+    "test": "tsx --test tests/marga-mcp.test.ts",
+    "eval": "tsx evals/runEvals.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.3"
+  }
+}
